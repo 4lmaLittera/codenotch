@@ -489,6 +489,76 @@ final class MergesWithTheCutoutTests: XCTestCase {
         XCTAssertLessThan(m.notchLength, m.shapeLength, "it should still shorten")
     }
 
+    // MARK: - Folding under the bezel
+
+    /// **An enlarged bar gives its excess depth back as it folds.**
+    ///
+    /// Above 100% the open bar is deeper than the hole. Folded, the excess is
+    /// shrunk away toward the bezel — the bottom edge sliding up to the hole's
+    /// own depth — rather than held at full height until the length runs out
+    /// and the bar simply stops being there. The shrink is a view transform on
+    /// top of `notchDepth` (`foldDepthScale`), so the depth the bar is drawn
+    /// at in each state is unchanged and this is the product that is drawn.
+    func testAnEnlargedBarShrinksBackToTheHolesDepthAsItFolds() throws {
+        let screen = Notched()
+        let hole = try hole(screen)
+        let m = model(screen, scale: 1.5)
+
+        XCTAssertEqual(m.foldDepthScale, 1, accuracy: 0.001,
+                       "open, there is no excess to give back")
+        XCTAssertEqual(m.notchDepth * m.sizeScale,
+                       1.5 * (hole.depth + NotchRootView.bezelBleed), accuracy: 0.001,
+                       "open, it is not drawn 1.5× the hole's depth")
+
+        m.isExpanded = false
+        XCTAssertEqual(m.foldDepthScale, 1 / 1.5, accuracy: 0.001,
+                       "folded, the excess over the hole is shrunk away")
+        XCTAssertEqual(m.notchDepth * m.sizeScale * m.foldDepthScale - NotchRootView.bezelBleed,
+                       hole.depth, accuracy: 0.001,
+                       "folded, what is left is drawn exactly at the hole's depth")
+    }
+
+    /// At or below 100% there is no excess, so there is nothing to shrink:
+    /// the fold is the length drawing into the hole at the hole's own depth,
+    /// in both states, as it has always been.
+    func testAtOrBelowTheHolesSizeFoldingDoesNotShrink() {
+        for scale in [0.5, 1.0] as [CGFloat] {
+            let m = model(Notched(), scale: scale, open: false)
+            XCTAssertEqual(m.foldDepthScale, 1, accuracy: 0.001,
+                           "scale \(scale): folded, it shrank a bar that had no excess")
+        }
+        // And a display with no hole of its own is never shrunk by the fold:
+        // its depth change is the pill it folds to, which is the shape's own.
+        let plain = model(Plain(), scale: 1.5, open: false)
+        XCTAssertEqual(plain.foldDepthScale, 1, accuracy: 0.001,
+                       "unmerged, the fold shrink took hold")
+    }
+
+    /// **The contents slide under the bezel instead of fading.**
+    ///
+    /// Folded, a cell is pulled toward the edge by more than the whole depth
+    /// of the bar it sits in, so the notch's outline and the panel's edge
+    /// conceal it with no opacity involved — at the size the setting asks
+    /// for, and past the hole's depth when enlarged, where a fixed short
+    /// lift would have left the lower half of a ring still on screen.
+    func testFoldedContentsSlideClearUnderTheBezel() {
+        for scale in [0.5, 1.0, 1.5] as [CGFloat] {
+            let m = model(Notched(), scale: scale, open: false)
+            XCTAssertGreaterThan(m.foldSlideDistance, m.contentDepth,
+                                 "scale \(scale): folded, a cell is not pulled clear of the bar")
+            // Drawn, the travel is the whole open depth at whatever scale the
+            // fold shrink leaves the copy drawn at — enlarged, that is the
+            // hole's depth, and the slide is still the whole of it plus its
+            // margin, because both are scaled together.
+            XCTAssertGreaterThan(m.foldSlideDistance * m.sizeScale * m.foldDepthScale,
+                                 m.contentDepth * m.sizeScale * m.foldDepthScale,
+                                 "scale \(scale): drawn, the slide no longer clears the bar")
+        }
+        let plain = model(Plain(), open: false)
+        XCTAssertGreaterThan(plain.foldSlideDistance, plain.contentDepth,
+                             "unmerged, a folded cell is not pulled clear of the bar")
+    }
+
     /// **The bridge has no step left to make.** With both bottom edges at one
     /// depth the join is a straight line, which is the whole point of taking the
     /// hardware's depth: there is no waist to see because there is no mismatch.

@@ -512,6 +512,45 @@ final class NotchViewModel: ObservableObject {
             + (showsCellReading ? NotchLayout.cellExtent : NotchLayout.ringDiameter)
     }
 
+    /// **How far the contents travel toward the bezel as the notch folds** —
+    /// the whole open depth, plus a margin.
+    ///
+    /// Folding used to fade the readings out over a short 28px lift. Instead
+    /// they now slide straight under the bezel and are concealed by the notch's
+    /// own outline and the panel's edge, at full strength the whole way: a
+    /// thing being taken back into the bezel should be *seen* going in, not
+    /// dissolving. The distance has to be the full depth rather than a fixed
+    /// lift, because at an enlarged size the bar is deeper than the hole and a
+    /// fixed lift left its lower half still on screen — the same reason there
+    /// is no opacity left to hide behind. The margin covers the bleed past the
+    /// bezel and a ring's stroke, so nothing of a folded cell is left standing
+    /// on the first row of the screen.
+    var foldSlideDistance: CGFloat { contentDepth + Design.px(24) }
+
+    /// **How far toward the bezel a folded copy is shrunk, across the edge.**
+    ///
+    /// Open and enlarged past the hole (`mergedEnlargement > 1`), the merged
+    /// bar is deeper than the Mac's own notch. Folding, that excess has
+    /// somewhere to go: the bar shrinks back up to exactly the hole's depth —
+    /// bottom edge rising toward the bezel — while its length draws it into
+    /// the hole, so an enlarged notch folds away by shrinking from both axes
+    /// at once rather than vanishing at full height once its length runs out.
+    /// At or below 100% there is no excess and this is 1: the hole's depth in
+    /// both states, as it has always been, and only the length folds.
+    ///
+    /// A view transform rather than a change to `notchDepth`, deliberately:
+    /// `notchDepth` is the depth the bar is *drawn* at in both states — one
+    /// shape, one thickness, which is what keeps the copies and the merged
+    /// span on one outline — and the fold's shrink is a movement *between*
+    /// those states, so it belongs on the copy, anchored at the bezel like
+    /// the size scale beside it. Drawn folded, the product lands where it
+    /// should: `contentDepth * sizeScale * foldDepthScale` is the hole's
+    /// depth plus the bleed, at any enlargement.
+    var foldDepthScale: CGFloat {
+        guard mergesWithCutout, !isExpanded else { return 1 }
+        return 1 / mergedEnlargement
+    }
+
     /// **The scale at which the notch is exactly the Mac's own notch.**
     ///
     /// Merged, the hardware sets the size and the setting does not come into it.

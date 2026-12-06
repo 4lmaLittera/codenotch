@@ -438,6 +438,16 @@ struct NotchRootView: View {
             // Scaled *from the bezel*, so the outer edge is a fixed point of
             // the transform rather than a number that has to come out right.
             .scaleEffect(model.sizeScale, anchor: bezelAnchor)
+            // The fold's vertical shrink, on the same anchor for the same
+            // reason: enlarged past the hole, a folding copy gives its excess
+            // depth back to the bezel — bottom edge rising into the hole's own
+            // depth — instead of holding its full height until its length has
+            // run out. 1 whenever there is no excess to give back, which is
+            // everywhere but a merged bar above 100%. See `foldDepthScale`.
+            // Applied to the whole copy, contents and clip together, so the
+            // readings stay registered inside the outline that is swallowing
+            // them rather than being left standing below a risen bottom edge.
+            .scaleEffect(x: 1, y: model.foldDepthScale, anchor: bezelAnchor)
             // Neither argument may depend on the scale, and that is the whole
             // point of the anchor above. They used to: `across` was
             // `notchDepth * sizeScale / 2`, which cancels against a
@@ -506,6 +516,11 @@ struct NotchRootView: View {
                 }
             }
             .scaleEffect(model.sizeScale, anchor: bezelAnchor)
+            // The copies' fold shrink, so the one black span and the copies
+            // under it stay the same outline while an enlarged bar folds —
+            // see `foldDepthScale` and the copy it is applied to in
+            // `notchCopy`.
+            .scaleEffect(x: 1, y: model.foldDepthScale, anchor: bezelAnchor)
             .position(place.point(along: span.lead + span.length / 2, across: span.depth / 2))
             .offset(x: model.edge.outward.x * Self.bezelBleed,
                     y: model.edge.outward.y * Self.bezelBleed)
@@ -556,9 +571,13 @@ struct NotchRootView: View {
     /// begins at the first row on screen rather than behind the bezel.
     static let bezelBleed: CGFloat = 2
 
-    /// The cells fade and lift into place a beat after the shape starts opening,
-    /// each trailing the one before it. Folded shut they are not just hidden but
-    /// pulled toward the edge, so the whole thing reads as one movement.
+    /// The cells slide in from under the bezel a beat after the shape starts
+    /// opening, each trailing the one before it, and slide back under it as
+    /// the notch folds — at full strength the whole way, with no fade. Folded
+    /// they are not just hidden but pulled the whole depth of the bar toward
+    /// the edge, so the whole thing reads as one movement: the shape draws
+    /// back into the hole while its contents disappear up under the bezel it
+    /// is welded to.
 
     /// Distance from the start of the shape to the first cell, widening
     /// included so the readings stay in the middle of a bar that was stretched
@@ -592,7 +611,7 @@ struct NotchRootView: View {
                 // over the floating slab's clear glass on a light desktop, so
                 // each ring gets a ground of its own, as the Dock's icons do.
                 // A background, so the cell's size is untouched, and mounted
-                // here, under the fade and slide below, so it never shows
+                // here, under the slide below, so it never shows
                 // without its ring.
                 .background(alignment: model.showsCellReading ? .top : .center) {
                     if model.floats && !reduceTransparency {
@@ -613,19 +632,25 @@ struct NotchRootView: View {
                     model.renderedCellFrames[snapshot.id] = frame
                 }
                 .onDisappear { model.renderedCellFrames.removeValue(forKey: snapshot.id) }
-                .opacity(model.isExpanded ? 1 : 0)
-                // A short slide toward the edge, no scaling: the clip is
-                // already doing the concealing, and scaling on top of it
-                // reads as two effects fighting.
+                // No fade, at either end of the fold: folded, the cell is
+                // pulled the whole depth of the bar toward the bezel, clear
+                // past the shape's top edge — see `foldSlideDistance` — so the
+                // clip and the panel's edge conceal it and there is no opacity
+                // left for it to dissolve by. Open, it is pulled back out from
+                // under the bezel into the outline that has opened round it.
+                // A slide only, no scaling of the cell itself: on an enlarged
+                // merged bar the copy's own fold shrink (`foldDepthScale`) is
+                // already carrying the whole depth up, and a second scaling
+                // here would read as two effects fighting.
                 .offset(
-                    x: model.isExpanded ? 0 : model.edge.outward.x * Design.px(28),
-                    y: model.isExpanded ? 0 : model.edge.outward.y * Design.px(28)
+                    x: model.isExpanded ? 0 : model.edge.outward.x * model.foldSlideDistance,
+                    y: model.isExpanded ? 0 : model.edge.outward.y * model.foldSlideDistance
                 )
                 .animation(motion(NotchMotion.stagger(index: index)), value: model.isExpanded)
-                .transition(.opacity.combined(with: .offset(
-                    x: model.edge.outward.x * Design.px(28),
-                    y: model.edge.outward.y * Design.px(28)
-                )).animation(motion(NotchMotion.unfold)))
+                .transition(.offset(
+                    x: model.edge.outward.x * model.foldSlideDistance,
+                    y: model.edge.outward.y * model.foldSlideDistance
+                ).animation(motion(NotchMotion.unfold)))
         }
 
         Group {
@@ -662,10 +687,18 @@ struct NotchRootView: View {
                             acrossAlignment: wing.onTheLeft ? .trailing : .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: 0, height: 0)
-                .offset(x: wing.onTheLeft ? -centre : centre, y: model.contentDepth / 2)
-                .opacity(model.isExpanded ? 1 : 0)
+                // Placed at the ring's level, and folded: pulled the whole
+                // depth of the bar toward the bezel with the cells it belongs
+                // to, instead of fading beside them — see `foldSlideDistance`.
+                .offset(x: (wing.onTheLeft ? -centre : centre)
+                            + (model.isExpanded ? 0 : model.edge.outward.x * model.foldSlideDistance),
+                        y: model.contentDepth / 2
+                            + (model.isExpanded ? 0 : model.edge.outward.y * model.foldSlideDistance))
                 .animation(motion(NotchMotion.stagger(index: 0)), value: model.isExpanded)
-                .transition(.opacity.animation(motion(NotchMotion.unfold)))
+                .transition(.offset(
+                    x: model.edge.outward.x * model.foldSlideDistance,
+                    y: model.edge.outward.y * model.foldSlideDistance
+                ).animation(motion(NotchMotion.unfold)))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
