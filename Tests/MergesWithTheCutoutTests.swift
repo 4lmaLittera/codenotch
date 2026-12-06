@@ -559,6 +559,36 @@ final class MergesWithTheCutoutTests: XCTestCase {
                              "unmerged, a folded cell is not pulled clear of the bar")
     }
 
+    /// **The horizontal fold is a setting, and merged-only.**
+    ///
+    /// With it chosen, each wing still folds by shortening into the hole's
+    /// wall — that part never changed — but nothing else moves: no pull
+    /// toward the bezel in the view, which is the view's half of this. The
+    /// model's half is saying so, and only where there is a hole to fold
+    /// into. Unmerged there is no cutout to hide behind sideways, so the
+    /// choice must not take hold and the vertical fold still applies.
+    func testTheHorizontalFoldAppliesOnlyWhileMerged() {
+        let merged = model(Notched(), open: false)
+        XCTAssertFalse(merged.usesSlideIntoHardwareNotchFold,
+                       "merged, the default fold already claimed the horizontal one")
+        merged.foldAnimation = .slideIntoHardwareNotch
+        XCTAssertTrue(merged.usesSlideIntoHardwareNotchFold,
+                      "merged and chosen, the horizontal fold did not take hold")
+        // Folded, both wings have shortened into their walls and the depth
+        // never changed: the contraction is horizontal along the whole fold.
+        for wing in merged.wings {
+            XCTAssertEqual(wing.length, 0, accuracy: 0.001,
+                           "folded, a wing is still drawn beside the hole")
+            XCTAssertEqual(wing.depth, merged.notchDepth, accuracy: 0.001,
+                           "folded, a wing's depth moved")
+        }
+
+        let plain = model(Plain(), open: false)
+        plain.foldAnimation = .slideIntoHardwareNotch
+        XCTAssertFalse(plain.usesSlideIntoHardwareNotchFold,
+                       "unmerged, the horizontal fold took hold with no hole to fold into")
+    }
+
     /// **The bridge has no step left to make.** With both bottom edges at one
     /// depth the join is a straight line, which is the whole point of taking the
     /// hardware's depth: there is no waist to see because there is no mismatch.

@@ -194,6 +194,18 @@ final class Preferences: ObservableObject {
         }
     }
 
+    /// How the notch folds away when merged with the MacBook's hardware notch.
+    ///
+    /// The default is the original behaviour: the bar shrinks vertically toward
+    /// the bezel and its contents slide up under it. The alternative slides each
+    /// wing horizontally into the hardware notch — the left wing retracts
+    /// rightward, the right wing retracts leftward — with no vertical movement
+    /// and no fade. This reads as the notch simply disappearing behind the
+    /// Mac's own cutout.
+    @Published var notchFoldAnimation: NotchFoldAnimation {
+        didSet { defaults.set(notchFoldAnimation.rawValue, forKey: Keys.notchFoldAnimation) }
+    }
+
     /// Where the slider may go. Wider than the presets at both ends, but not
     /// unbounded.
     ///
@@ -844,6 +856,7 @@ final class Preferences: ObservableObject {
         static let size = "notchSize"
         static let usesCustomSize = "usesCustomNotchScale"
         static let customSize = "customNotchScale"
+        static let notchFoldAnimation = "notchFoldAnimation"
         static let fontSizeOption = "fontSizeOption"
         static let display = "notchDisplay"
         static let resetTimeFormat = "resetTimeFormat"
@@ -1298,6 +1311,8 @@ final class Preferences: ObservableObject {
         // choice keeps exactly the notch it already had.
         self.notchSize = defaults.string(forKey: Keys.size)
             .flatMap(NotchSize.init(rawValue:)) ?? .medium
+        self.notchFoldAnimation = defaults.string(forKey: Keys.notchFoldAnimation)
+            .flatMap(NotchFoldAnimation.init(rawValue:)) ?? .default
         // Absent means never chosen, and the presets are what every earlier
         // version had — so the slider is opt-in rather than the default.
         self.usesCustomNotchScale = defaults.bool(forKey: Keys.usesCustomSize)

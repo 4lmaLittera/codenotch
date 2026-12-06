@@ -63,6 +63,8 @@ final class NotchFleet {
     private var colorTransitionStyle: ColorTransitionStyle = .hardStep
     private var busyIndicatorStyle: BusyIndicatorStyle = .arc
     private var typographyScale: CGFloat = 1.0
+    /// How the notch folds away when merged with the MacBook's hardware notch.
+    private var foldAnimation: NotchFoldAnimation = .default
     /// One choice for the whole fleet, like the edge and the size: a weekly
     /// ring on one display and not another would read as a bug.
     private var weeklyRing: WeeklyRing = .off
@@ -327,6 +329,13 @@ final class NotchFleet {
         for controller in controllers.values {
             controller.model.busyIndicatorStyle = busyIndicatorStyle
         controller.model.typographyScale = typographyScale
+        }
+    }
+
+    func apply(foldAnimation: NotchFoldAnimation) {
+        self.foldAnimation = foldAnimation
+        for model in models {
+            model.foldAnimation = foldAnimation
         }
     }
 
@@ -601,6 +610,7 @@ final class NotchFleet {
         controller.model.colorTransitionStyle = colorTransitionStyle
         controller.model.busyIndicatorStyle = busyIndicatorStyle
         controller.model.typographyScale = typographyScale
+        controller.model.foldAnimation = foldAnimation
         controller.model.weeklyRing = weeklyRing
         controller.model.weeklyRingDashed = weeklyRingDashed
         controller.model.showsNotchReadings = showsNotchReadings

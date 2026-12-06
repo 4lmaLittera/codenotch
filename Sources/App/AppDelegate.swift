@@ -943,6 +943,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .sink { [weak fleet] in fleet?.apply(busyIndicatorStyle: $0) }
                 .store(in: &cancellables)
 
+            preferences.$notchFoldAnimation
+                .receive(on: RunLoop.main)
+                .sink { [weak fleet] in fleet?.apply(foldAnimation: $0) }
+                .store(in: &cancellables)
+
             preferences.$fontSizeOption
                 .receive(on: RunLoop.main)
                 .sink { [weak fleet] in fleet?.apply(typographyScale: $0.scale) }

@@ -61,6 +61,17 @@ final class NotchWindowController {
     private var fullScreenFollowUp: DispatchWorkItem?
     static let fullScreenPollInterval: TimeInterval = 2
 
+    /// The cursor poll's two beats. Fast while the pointer is being seen to
+    /// move, slow once it has been parked — the mouse monitors already answer
+    /// real movement at once, so the poll's only remaining job while parked is
+    /// noticing a re-anchored notch under a still pointer, and that can wait
+    /// the slow beat. See `restartCursorPoll`.
+    static let cursorPollFastInterval: TimeInterval = 0.3
+    static let cursorPollSlowInterval: TimeInterval = 1.5
+    private var cursorPollInterval: TimeInterval = cursorPollFastInterval
+    private var stationaryCursorPolls = 0
+    private var lastPolledCursorLocation: NSPoint?
+
     /// Hover in is quick; hover out waits, because the pointer has to cross the
     /// gap between the notch and the card without the card vanishing under it.
     private let hoverGrace: TimeInterval = 0.25
@@ -257,9 +268,16 @@ final class NotchWindowController {
     /// notch answers the setting in the same beat.
     func apply(autoHideMode: AutoHideMode) {
         self.autoHideMode = autoHideMode
+        // The full-screen poll exists only for this setting: running it while
+        // folding for full screen is off buys a WindowServer round trip every
+        // two seconds for the life of the app, per display.
         if autoHideMode == .never {
             foldWork?.cancel()
             foldWork = nil
+            fullScreenTimer?.invalidate()
+            fullScreenTimer = nil
+        } else {
+            startWatchingFullScreen()
         }
         handleActiveSpaceOrAppChange()
     }
@@ -413,6 +431,7 @@ final class NotchWindowController {
         fullScreenFollowUp?.cancel()
         fullScreenFollowUp = nil
         clockTimer?.invalidate()
+        clockTimer = nil
         mouseMonitors.forEach(NSEvent.removeMonitor)
         mouseMonitors.removeAll()
         resetBand()
@@ -1364,26 +1383,68 @@ final class NotchWindowController {
     /// fold nobody is waiting on, and switches are answered by the
     /// notifications above without waiting for it. (From #202.)
     private func startWatchingFullScreen() {
+        guard foldsForFullScreen, fullScreenTimer == nil else { return }
         let poll = Timer(timeInterval: Self.fullScreenPollInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.foldsForFullScreen else { return }
                 self.handleActiveSpaceOrAppChange()
             }
         }
+        poll.tolerance = 0.25
         RunLoop.main.add(poll, forMode: .common)
         fullScreenTimer = poll
     }
 
-    private func startWatchingCursor() {
-        let poll = Timer(timeInterval: 0.3, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.cursorMoved() }
+    /// (Re)arms the cursor poll at `cursorPollInterval`. The poll backs up the
+    /// mouse monitors for a pointer that never moves; while the pointer is
+    /// parked it has slowing to do, because three wakeups a second for the
+    /// life of the app — per display — to re-ask where a parked pointer is
+    /// is the battery bill this whole surface would otherwise pay. Four
+    /// unchanged readings on the fast beat and it drops to the slow one;
+    /// the monitor handler above puts it straight back on the fast beat the
+    /// moment the pointer actually moves.
+    private func restartCursorPoll() {
+        cursorTimer?.invalidate()
+        let poll = Timer(timeInterval: cursorPollInterval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let location = NSEvent.mouseLocation
+                if location == self.lastPolledCursorLocation {
+                    self.stationaryCursorPolls += 1
+                } else {
+                    self.stationaryCursorPolls = 0
+                    self.lastPolledCursorLocation = location
+                }
+                self.cursorMoved()
+                if self.stationaryCursorPolls >= 4,
+                   self.cursorPollInterval == Self.cursorPollFastInterval {
+                    self.cursorPollInterval = Self.cursorPollSlowInterval
+                    self.restartCursorPoll()
+                }
+            }
         }
+        poll.tolerance = min(0.05, cursorPollInterval * 0.1)
         RunLoop.main.add(poll, forMode: .common)
         cursorTimer = poll
+    }
+
+    private func startWatchingCursor() {
+        restartCursorPoll()
 
         let events: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
         let handler: (NSEvent) -> Void = { [weak self] _ in
-            MainActor.assumeIsolated { self?.cursorMoved() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Real movement, seen by the monitor: the poll can go back to
+                // its fast beat, once. Restarting it on every event of a long
+                // drag would cost more than the poll it replaces.
+                self.stationaryCursorPolls = 0
+                if self.cursorPollInterval != Self.cursorPollFastInterval {
+                    self.cursorPollInterval = Self.cursorPollFastInterval
+                    self.restartCursorPoll()
+                }
+                self.cursorMoved()
+            }
         }
         if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: handler) {
             mouseMonitors.append(global)
@@ -1526,6 +1587,11 @@ final class NotchWindowController {
                 withAnimation(.spring(response: 0.18, dampingFraction: 0.85)) {
                     model.hoveredIndex = target
                 }
+                // A card just opened starts counting in seconds: publish the
+                // clock once now (it may be up to thirty seconds old on the
+                // slow beat) and put the clock on its one-second beat.
+                model.now = Date()
+                scheduleClockTimer()
                 // The hovered-index subscriber also calls onLook synchronously.
                 geometry = cursorGeometry
             }
@@ -2101,10 +2167,29 @@ final class NotchWindowController {
         // seconds — thirty seconds is most of what is left. What keeps that
         // cheap is `tickClock`: a second is only *published* when something on
         // screen counts in them.
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tickClock() }
+        // One shot at a time, re-armed by `scheduleClockTimer`: a card being
+        // read gets its second, a folded notch gets thirty seconds of quiet
+        // instead of a wakeup a second for the rest of the day. What a tick
+        // *publishes* is unchanged — see `tickClock`.
+        scheduleClockTimer()
+    }
+
+    /// Arms the next clock tick at the pace the screen currently needs: one
+    /// second while a hovered card is counting in them, thirty otherwise.
+    /// `tolerance` is the same idea — the thirty-second tick may drift a
+    /// little and coalesce with whatever else the runloop is doing.
+    private func scheduleClockTimer() {
+        clockTimer?.invalidate()
+        let readsAsClock = Self.readsAsClock(hoveredIndex: model.hoveredIndex)
+        let interval: TimeInterval = readsAsClock ? 1 : 30
+        let timer = Timer(timeInterval: interval, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.tickClock()
+                self.scheduleClockTimer()
+            }
         }
-        timer.tolerance = 0.1
+        timer.tolerance = readsAsClock ? 0.1 : 2
         RunLoop.main.add(timer, forMode: .common)
         clockTimer = timer
     }

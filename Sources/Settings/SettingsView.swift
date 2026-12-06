@@ -1176,6 +1176,19 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(L10n.t("Fold animation"), selection: $preferences.notchFoldAnimation) {
+                        ForEach(NotchFoldAnimation.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    Text(preferences.notchFoldAnimation.explanation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Picker(L10n.t("Font size"), selection: $preferences.fontSizeOption) {
                     ForEach(FontSizeOption.allCases) { Text($0.title).tag($0) }
                 }

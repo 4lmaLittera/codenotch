@@ -220,6 +220,9 @@ final class NotchViewModel: ObservableObject {
     @Published var colorTransitionStyle: ColorTransitionStyle = .hardStep
     @Published var busyIndicatorStyle: BusyIndicatorStyle = .arc
     @Published var typographyScale: CGFloat = 1.0
+    /// How the notch folds away when merged with the MacBook's hardware notch.
+    /// Mirrored here so the notch window redraws immediately when Settings changes it.
+    @Published var foldAnimation: NotchFoldAnimation = .default
     /// Mirrors the persisted Appearance choice so the separate notch window
     /// redraws immediately when Settings changes it.
     @Published var surfaceStyle: NotchSurfaceStyle = .glass
@@ -549,6 +552,16 @@ final class NotchViewModel: ObservableObject {
     var foldDepthScale: CGFloat {
         guard mergesWithCutout, !isExpanded else { return 1 }
         return 1 / mergedEnlargement
+    }
+
+    /// Whether the fold is the horizontal one: each wing retracts into the
+    /// hardware notch's wall and nothing moves toward the bezel. Only a
+    /// merged notch has a hole to retract into — unmerged, or in the hand,
+    /// there is nothing for a wing to disappear behind sideways, so the
+    /// vertical fold (`foldSlideDistance`/`foldDepthScale`) still applies
+    /// there whatever the setting says.
+    var usesSlideIntoHardwareNotchFold: Bool {
+        foldAnimation == .slideIntoHardwareNotch && mergesWithCutout
     }
 
     /// **The scale at which the notch is exactly the Mac's own notch.**

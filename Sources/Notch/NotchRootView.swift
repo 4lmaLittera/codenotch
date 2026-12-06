@@ -362,6 +362,12 @@ struct NotchRootView: View {
         let glassy = model.drawnSurfaceStyle.isGlass
             && !reduceTransparency
 
+        // The horizontal fold gives the copy no vertical shrink at all: each
+        // wing keeps the hole's depth and simply shortens into the wall it is
+        // welded to. Only the span across the hole itself still settles onto
+        // the hole's depth when enlarged — see `mergedNotch`.
+        let copyFoldScale: CGFloat = usesSlideIntoHardwareNotch ? 1 : model.foldDepthScale
+
         return ZStack {
             if glassy && !dock {
                 if #available(macOS 26.0, *) {
@@ -447,7 +453,8 @@ struct NotchRootView: View {
             // Applied to the whole copy, contents and clip together, so the
             // readings stay registered inside the outline that is swallowing
             // them rather than being left standing below a risen bottom edge.
-            .scaleEffect(x: 1, y: model.foldDepthScale, anchor: bezelAnchor)
+            // In the horizontal fold this is 1 — see `copyFoldScale`.
+            .scaleEffect(x: 1, y: copyFoldScale, anchor: bezelAnchor)
             // Neither argument may depend on the scale, and that is the whole
             // point of the anchor above. They used to: `across` was
             // `notchDepth * sizeScale / 2`, which cancels against a
@@ -498,6 +505,12 @@ struct NotchRootView: View {
                                        carriesCells: false, length: span.length, depth: span.depth)
         let size = copySize(wing)
         let shown = model.drawsMergedNotch
+        // In the horizontal fold the span does not fade out either: folded, it
+        // is exactly the hole — same width, and settled onto the hole's depth
+        // by the shrink below when enlarged — so the black over the cutout is
+        // the cutout. Left in the hand it is the old fade, as before, because a
+        // span over open screen is not the hole and must go.
+        let spanVisible = shown || usesSlideIntoHardwareNotch
         model.mergedShape
             .fill(Palette.notch)
             .frame(width: size.width, height: size.height)
@@ -526,7 +539,7 @@ struct NotchRootView: View {
                     y: model.edge.outward.y * Self.bezelBleed)
             .animation(model.holdsOffTheCutout ? nil : motion(NotchMotion.join),
                        value: MergedSpanKey(lead: span.lead, length: span.length))
-            .opacity(shown ? 1 : 0)
+            .opacity(spanVisible ? 1 : 0)
             .animation(shown ? nil : motion(NotchMotion.unfold), value: shown)
             .allowsHitTesting(false)
     }
@@ -563,6 +576,12 @@ struct NotchRootView: View {
         }
     }
 
+    /// The horizontal fold, when the setting asks for it and there is a
+    /// hardware notch to fold into — see `NotchViewModel.usesSlideIntoHardwareNotchFold`.
+    private var usesSlideIntoHardwareNotch: Bool {
+        model.usesSlideIntoHardwareNotchFold
+    }
+
     /// How far the shape may overhang the screen edge. Small enough that the
     /// notch is not visibly shallower for it, large enough to swallow a
     /// rounding error at any size.
@@ -593,6 +612,10 @@ struct NotchRootView: View {
         // it changes when the rings are split across the Mac's notch.
         let mine = Array(model.snapshots.enumerated()).filter { model.wing(wing, draws: $0.element) }
         let lead = leadIn(wing)
+        // The horizontal fold moves nothing toward the bezel: the outline
+        // itself shortens into the hole's walls and clips the cell away, so
+        // the slide is 0 and the cell is swallowed sideways, not lifted out.
+        let slideDistance: CGFloat = usesSlideIntoHardwareNotch ? 0 : model.foldSlideDistance
         let stack = ForEach(mine, id: \.element.id) { index, snapshot in
             ProviderCell(
                 snapshot: snapshot,
@@ -632,24 +655,26 @@ struct NotchRootView: View {
                     model.renderedCellFrames[snapshot.id] = frame
                 }
                 .onDisappear { model.renderedCellFrames.removeValue(forKey: snapshot.id) }
-                // No fade, at either end of the fold: folded, the cell is
-                // pulled the whole depth of the bar toward the bezel, clear
-                // past the shape's top edge — see `foldSlideDistance` — so the
-                // clip and the panel's edge conceal it and there is no opacity
-                // left for it to dissolve by. Open, it is pulled back out from
-                // under the bezel into the outline that has opened round it.
+                // No fade, at either end of the fold. In the default fold the
+                // cell is pulled the whole depth of the bar toward the bezel,
+                // clear past the shape's top edge — see `foldSlideDistance` —
+                // so the clip and the panel's edge conceal it. In the
+                // horizontal fold it is not pulled anywhere: the outline
+                // shortens into the hole and the clip swallows it sideways.
+                // Open, in the default fold, it is pulled back out from under
+                // the bezel into the outline that has opened round it.
                 // A slide only, no scaling of the cell itself: on an enlarged
                 // merged bar the copy's own fold shrink (`foldDepthScale`) is
                 // already carrying the whole depth up, and a second scaling
                 // here would read as two effects fighting.
                 .offset(
-                    x: model.isExpanded ? 0 : model.edge.outward.x * model.foldSlideDistance,
-                    y: model.isExpanded ? 0 : model.edge.outward.y * model.foldSlideDistance
+                    x: model.isExpanded ? 0 : model.edge.outward.x * slideDistance,
+                    y: model.isExpanded ? 0 : model.edge.outward.y * slideDistance
                 )
                 .animation(motion(NotchMotion.stagger(index: index)), value: model.isExpanded)
                 .transition(.offset(
-                    x: model.edge.outward.x * model.foldSlideDistance,
-                    y: model.edge.outward.y * model.foldSlideDistance
+                    x: model.edge.outward.x * slideDistance,
+                    y: model.edge.outward.y * slideDistance
                 ).animation(motion(NotchMotion.unfold)))
         }
 
@@ -679,6 +704,8 @@ struct NotchRootView: View {
     private func readingAcross(_ wing: NotchViewModel.Wing) -> some View {
         let run = model.readingAcrossRun
         let centre = (run.lowerBound + run.upperBound) / 2
+        // As in `cells`: no pull toward the bezel in the horizontal fold.
+        let slideDistance: CGFloat = usesSlideIntoHardwareNotch ? 0 : model.foldSlideDistance
         if model.readsAcrossTheCutout, let snapshot = model.snapshots.first {
             ProviderReading(snapshot: snapshot, weeklyRing: model.weeklyRing,
                             showsWeeklyReading: model.weeklyReading,
@@ -691,13 +718,13 @@ struct NotchRootView: View {
                 // depth of the bar toward the bezel with the cells it belongs
                 // to, instead of fading beside them — see `foldSlideDistance`.
                 .offset(x: (wing.onTheLeft ? -centre : centre)
-                            + (model.isExpanded ? 0 : model.edge.outward.x * model.foldSlideDistance),
+                            + (model.isExpanded ? 0 : model.edge.outward.x * slideDistance),
                         y: model.contentDepth / 2
-                            + (model.isExpanded ? 0 : model.edge.outward.y * model.foldSlideDistance))
+                            + (model.isExpanded ? 0 : model.edge.outward.y * slideDistance))
                 .animation(motion(NotchMotion.stagger(index: 0)), value: model.isExpanded)
                 .transition(.offset(
-                    x: model.edge.outward.x * model.foldSlideDistance,
-                    y: model.edge.outward.y * model.foldSlideDistance
+                    x: model.edge.outward.x * slideDistance,
+                    y: model.edge.outward.y * slideDistance
                 ).animation(motion(NotchMotion.unfold)))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
