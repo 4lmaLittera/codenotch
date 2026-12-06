@@ -411,7 +411,12 @@ struct NotchRootView: View {
                 // and below macOS 26 `glassy` is always false, so it is simply left
                 // at full opacity.
                 // Joined, the black is the one merged span underneath instead.
-                shape.fill(Palette.notch).opacity(glassy || dock || model.drawsMergedNotch ? 0 : 1)
+                // In the horizontal fold that is pinned for the whole fold —
+                // fill stays 0 while merged, span stays 1 — so there is no
+                // crossfade between the two blacks for an eye to catch: the
+                // span itself simply shortens. Unpinned only in the hand,
+                // where the span is gone and this fill is the bar.
+                shape.fill(Palette.notch).opacity(glassy || dock || model.drawsMergedNotch || usesSlideIntoHardwareNotch ? 0 : 1)
 
             }
         }   
@@ -516,11 +521,14 @@ struct NotchRootView: View {
             .frame(width: size.width, height: size.height)
             // Surface tension: taking the hole, the body sags a little deeper
             // under its own weight and draws back up, so the stretch lands
-            // like liquid rather than a rect resizing.
+            // like liquid rather than a rect resizing. Not in the horizontal
+            // fold: that one promises no vertical movement at all, and a sag
+            // is vertical movement — a few points of flicker below the hole
+            // at an enlarged size, exactly what the fold is meant not to do.
             .keyframeAnimator(initialValue: CGFloat(1), trigger: shown) { body, sag in
                 body.scaleEffect(x: 1, y: sag, anchor: bezelAnchor)
             } keyframes: { _ in
-                if shown && !reduceMotion {
+                if shown && !reduceMotion && !usesSlideIntoHardwareNotch {
                     SpringKeyframe(1.06, duration: 0.18, spring: .smooth)
                     SpringKeyframe(0.985, duration: 0.22, spring: .smooth)
                     SpringKeyframe(1, duration: 0.4, spring: .bouncy)
@@ -532,12 +540,25 @@ struct NotchRootView: View {
             // The copies' fold shrink, so the one black span and the copies
             // under it stay the same outline while an enlarged bar folds —
             // see `foldDepthScale` and the copy it is applied to in
-            // `notchCopy`.
+            // `notchCopy`. In the horizontal fold the copies do not shrink,
+            // but the span still settles onto the hole's depth: folded, it is
+            // exactly the hole, and an enlarged depth left standing would
+            // hang below it. The settled amount is unchanged; only its
+            // timing moves — see the animation below.
             .scaleEffect(x: 1, y: model.foldDepthScale, anchor: bezelAnchor)
             .position(place.point(along: span.lead + span.length / 2, across: span.depth / 2))
             .offset(x: model.edge.outward.x * Self.bezelBleed,
                     y: model.edge.outward.y * Self.bezelBleed)
-            .animation(model.holdsOffTheCutout ? nil : motion(NotchMotion.join),
+            // In the horizontal fold the span rides the unfold spring instead
+            // of the join spring: unfold is the spring the wings' lengths
+            // retract on, so the span's length and its depth settle move on
+            // the same clock as the copies — the bottom edge rises exactly as
+            // fast as the ends retract, one shrink into the hole rather than
+            // a bottom that goes first and side lines left behind. The join
+            // spring's looser overshoot is for landing on the hole, and the
+            // default fold keeps it there; a landing under the horizontal
+            // fold still stretches, only on the firmer spring.
+            .animation(model.holdsOffTheCutout ? nil : motion(usesSlideIntoHardwareNotch ? NotchMotion.unfold : NotchMotion.join),
                        value: MergedSpanKey(lead: span.lead, length: span.length))
             .opacity(spanVisible ? 1 : 0)
             .animation(shown ? nil : motion(NotchMotion.unfold), value: shown)

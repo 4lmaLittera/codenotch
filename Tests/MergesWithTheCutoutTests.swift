@@ -583,6 +583,12 @@ final class MergesWithTheCutoutTests: XCTestCase {
                            "folded, a wing's depth moved")
         }
 
+        // Not on the top edge, whatever the setting: there is no Mac notch to
+        // fold into there, and the fold stays exactly as it was.
+        merged.edge = .right
+        XCTAssertFalse(merged.usesSlideIntoHardwareNotchFold,
+                       "off the top edge, the horizontal fold took hold")
+
         let plain = model(Plain(), open: false)
         plain.foldAnimation = .slideIntoHardwareNotch
         XCTAssertFalse(plain.usesSlideIntoHardwareNotchFold,

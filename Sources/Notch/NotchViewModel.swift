@@ -556,12 +556,13 @@ final class NotchViewModel: ObservableObject {
 
     /// Whether the fold is the horizontal one: each wing retracts into the
     /// hardware notch's wall and nothing moves toward the bezel. Only a
-    /// merged notch has a hole to retract into — unmerged, or in the hand,
-    /// there is nothing for a wing to disappear behind sideways, so the
-    /// vertical fold (`foldSlideDistance`/`foldDepthScale`) still applies
-    /// there whatever the setting says.
+    /// merged notch on the top edge has a hole to retract into — unmerged,
+    /// on any other edge, or in the hand, there is nothing for a wing to
+    /// disappear behind sideways, so the vertical fold
+    /// (`foldSlideDistance`/`foldDepthScale`) still applies there whatever
+    /// the setting says, exactly as it did before the horizontal fold existed.
     var usesSlideIntoHardwareNotchFold: Bool {
-        foldAnimation == .slideIntoHardwareNotch && mergesWithCutout
+        foldAnimation == .slideIntoHardwareNotch && edge == .top && mergesWithCutout
     }
 
     /// **The scale at which the notch is exactly the Mac's own notch.**
