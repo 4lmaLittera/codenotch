@@ -1745,14 +1745,6 @@ final class NotchWindowController {
         model.requestedScale = scale
     }
 
-    /// Whether each ring carries its percentage.
-    ///
-    /// Relaid out, not merely set: beside the hardware the reading is paid for
-    /// out of ring size, so turning it on changes the ring, the strip's length
-    /// and the width of the window around it. Set without relocating, the
-    /// window keeps its old size and the shape — which centres itself in it —
-    /// slides away from the settings arc and the tooltip, both placed from
-    /// `slack`. Every setting that moves `panelSize` has to come through here.
     /// Which copy draws a ring changes the copies' lengths, and with them the
     /// regions that take the pointer.
     func apply(notchSides: [String: NotchSide]) {
@@ -1762,6 +1754,14 @@ final class NotchWindowController {
         updateInteractiveRects()
     }
 
+    /// Whether each ring carries its percentage.
+    ///
+    /// Relaid out, not merely set: beside the hardware the reading is paid for
+    /// out of ring size, so turning it on changes the ring, the strip's length
+    /// and the width of the window around it. Set without relocating, the
+    /// window keeps its old size and the shape — which centres itself in it —
+    /// slides away from the settings arc and the tooltip, both placed from
+    /// `slack`. Every setting that moves `panelSize` has to come through here.
     func apply(showsNotchReadings: Bool) {
         guard model.showsNotchReadings != showsNotchReadings else { return }
         model.showsNotchReadings = showsNotchReadings

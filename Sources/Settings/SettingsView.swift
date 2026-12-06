@@ -1129,7 +1129,7 @@ struct SettingsView: View {
                 // configured — so they stay, and the note below says why the
                 // notch is not moving.
                 if sizeIsDecidedByTheHardware {
-                    Text(L10n.t("On this edge your notch is merged into your Mac's own cutout, and the cutout sets its size. This has no effect here — it is waiting for you to move the notch to another edge."))
+                    Text(L10n.t("On this edge your notch is merged into your Mac's own cutout. Up to 100% it is drawn exactly as deep as the cutout; above 100% the whole notch grows deeper and longer from there."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

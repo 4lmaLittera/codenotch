@@ -158,7 +158,9 @@ final class MergesWithTheCutoutTests: XCTestCase {
     /// the stretch left of the wall, is a black tongue poking out from under the
     /// hardware's notch where there is nothing for it to belong to.
     func testNothingIsDrawnBelowTheHoleInsideIt() throws {
-        for scale in [0.5, 1.0, 1.5] as [CGFloat] {
+        // Up to 100%: above it the merged notch is deliberately deeper than
+        // the hole, and its one black span covers the hole too.
+        for scale in [0.5, 1.0] as [CGFloat] {
             let screen = Notched()
             let m = model(screen, scale: scale)
             let hole = try hole(screen)
@@ -462,7 +464,7 @@ final class MergesWithTheCutoutTests: XCTestCase {
     func testItIsExactlyAsDeepAsTheHole() throws {
         let screen = Notched()
         let hole = try hole(screen)
-        for scale in [0.5, 0.589, 1.0, 1.5] as [CGFloat] {
+        for scale in [0.5, 0.589, 1.0] as [CGFloat] {
             for open in [true, false] {
                 let m = model(screen, scale: scale, open: open)
                 let drawn = m.notchDepth * m.sizeScale - NotchRootView.bezelBleed
@@ -470,6 +472,10 @@ final class MergesWithTheCutoutTests: XCTestCase {
                                "scale \(scale) open \(open)")
             }
         }
+        // Above 100% the whole merged notch grows from the hole's depth.
+        let big = model(screen, scale: 1.5)
+        XCTAssertEqual(big.notchDepth * big.sizeScale,
+                       1.5 * (hole.depth + NotchRootView.bezelBleed), accuracy: 0.001)
     }
 
     /// And folding changes the length alone, so the fold is a bar drawing itself
@@ -503,7 +509,9 @@ final class MergesWithTheCutoutTests: XCTestCase {
                        + "leaves the hole — at one depth there is nothing to step")
     }
 
-    /// **The size setting does not come into it.**
+    /// **The size setting does not come into it — up to 100%.** Above that
+    /// it enlarges the merged notch from the hole's size; see
+    /// `NotchViewModel.mergedEnlargement`.
     ///
     /// However big the notch is set to be, merged it is the size of the Mac's
     /// own notch. Anything else is a distortion rather than a size: the depth
@@ -513,7 +521,7 @@ final class MergesWithTheCutoutTests: XCTestCase {
     func testTheSizeSettingDoesNotChangeIt() throws {
         let screen = Notched()
         let reference = model(screen, scale: 1)
-        for scale in [0.5, 0.589, 1.0, 1.5] as [CGFloat] {
+        for scale in [0.5, 0.589, 1.0] as [CGFloat] {
             let m = model(screen, scale: scale)
             XCTAssertEqual(m.requestedScale, scale, accuracy: 0.001,
                            "the setting itself must survive — it governs every other edge")
@@ -527,6 +535,9 @@ final class MergesWithTheCutoutTests: XCTestCase {
                            reference.ringCenter(index: 0) * reference.sizeScale, accuracy: 0.001,
                            "scale \(scale): its rings are in a different place")
         }
+
+        XCTAssertEqual(model(screen, scale: 1.5).sizeScale, reference.sizeScale * 1.5,
+                       accuracy: 0.001, "above 100% the merged notch grows")
 
         // And on a display with no hole the setting is all there is.
         XCTAssertEqual(model(Plain(), scale: 1.5).sizeScale, 1.5, accuracy: 0.001)
@@ -973,9 +984,13 @@ final class MergesWithTheCutoutTests: XCTestCase {
         for scale in [0.5, 1.0, 1.5] as [CGFloat] {
             let m = model(screen, scale: scale)
             let widening = try XCTUnwrap(m.wings.first { !$0.carriesCells })
-            XCTAssertEqual(widening.depth * m.sizeScale - NotchRootView.bezelBleed,
-                           hole.depth, accuracy: 0.001,
+            // As deep as the carrying side: the hole's depth up to 100%,
+            // deeper with it above.
+            XCTAssertEqual(widening.depth, m.cellWing.depth, accuracy: 0.001,
                            "scale \(scale): the notch widened to a different depth")
+            XCTAssertEqual(widening.depth * m.sizeScale - NotchRootView.bezelBleed,
+                           hole.depth * max(1, scale) + NotchRootView.bezelBleed * (max(1, scale) - 1),
+                           accuracy: 0.001)
             let shape = m.notchShape(for: widening)
             XCTAssertEqual(shape.trailingFlare, 1, "it lost the curve")
             XCTAssertEqual(shape.cornerRadius, m.drawnCornerRadius, accuracy: 0.001,

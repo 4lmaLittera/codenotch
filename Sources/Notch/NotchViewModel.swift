@@ -526,9 +526,22 @@ final class NotchViewModel: ObservableObject {
     /// of the screen: the row that has to land on the hole's bottom edge is that
     /// much further down the shape.
     var mergedScale: CGFloat? {
+        hardwareMergedScale.map { $0 * mergedEnlargement }
+    }
+
+    /// The scale at which the bar is exactly the cutout's depth.
+    var hardwareMergedScale: CGFloat? {
         guard let cutout, cutout.joined, contentDepth > 0 else { return nil }
         return (cutout.depth + NotchRootView.bezelBleed) / contentDepth
     }
+
+    /// **How much deeper than the cutout the merged bar is drawn.**
+    ///
+    /// The size setting, but only above 100%: a bar shallower than the hole
+    /// would leave the Mac's own notch hanging out from under it, so Small and
+    /// Medium both draw it at the cutout's depth, and anything larger grows the
+    /// whole notch — rings, depth and length — from there.
+    var mergedEnlargement: CGFloat { max(1, requestedScale) }
 
     /// How much of the shape's leading end is buried in the hole, in the
     /// shape's own space.
@@ -680,7 +693,8 @@ final class NotchViewModel: ObservableObject {
                          lead: lead(onTheLeft: otherLeft, overlap: otherOverlap, length: widened),
                          onTheLeft: otherLeft, carriesCells: splits,
                          length: widened,
-                         depth: (cutout.depth + NotchRootView.bezelBleed) / max(sizeScale, 0.0001))
+                         depth: mergesWithCutout ? notchDepth
+                            : (cutout.depth + NotchRootView.bezelBleed) / max(sizeScale, 0.0001))
         return otherLeft ? [other, carrying] : [carrying, other]
     }
 
@@ -766,7 +780,12 @@ final class NotchViewModel: ObservableObject {
         let scale = max(sizeScale, 0.0001)
         return SideNotchShape.Dip(from: from / scale,
                                   to: to / scale,
-                                  depth: (cutout.depth + NotchRootView.bezelBleed) / scale,
+                                  // Joined it keeps its own depth: enlarged
+                                  // past the cutout, rising to the hole's
+                                  // would clip the first ring.
+                                  depth: mergesWithCutout
+                                      ? max(notchDepth, (cutout.depth + NotchRootView.bezelBleed) / scale)
+                                      : (cutout.depth + NotchRootView.bezelBleed) / scale,
                                   reach: gooReach / scale,
                                   easesBefore: before,
                                   easesAfter: after,
@@ -1641,7 +1660,12 @@ final class NotchViewModel: ObservableObject {
     /// buttons then opened the notch on approach and disappeared under it.
     var wakeLength: CGFloat { max(restingLength * sizeScale, wakeBand) }
     var wakeDepth: CGFloat {
-        restingDepth * sizeScale + edgeGap + (mergesWithCutout ? 0 : wakeBand)
+        // Folded, a merged notch is back inside the hole however large it is
+        // drawn open, so the hole's own depth is what wakes it.
+        if mergesWithCutout, let hardware = hardwareMergedScale {
+            return restingDepth * hardware + edgeGap
+        }
+        return restingDepth * sizeScale + edgeGap + wakeBand
     }
     private var wakeBand: CGFloat { NotchLayout.pillHotZone }
 
