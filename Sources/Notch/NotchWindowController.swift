@@ -1753,6 +1753,15 @@ final class NotchWindowController {
     /// window keeps its old size and the shape — which centres itself in it —
     /// slides away from the settings arc and the tooltip, both placed from
     /// `slack`. Every setting that moves `panelSize` has to come through here.
+    /// Which copy draws a ring changes the copies' lengths, and with them the
+    /// regions that take the pointer.
+    func apply(notchSides: [String: NotchSide]) {
+        guard model.notchSides != notchSides else { return }
+        withAnimation(NotchMotion.unfold) { model.notchSides = notchSides }
+        relocate()
+        updateInteractiveRects()
+    }
+
     func apply(showsNotchReadings: Bool) {
         guard model.showsNotchReadings != showsNotchReadings else { return }
         model.showsNotchReadings = showsNotchReadings

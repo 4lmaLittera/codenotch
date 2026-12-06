@@ -103,6 +103,21 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(accountNicknames, forKey: Keys.accountNicknames) }
     }
 
+    /// Which side of the Mac's own notch each provider is drawn on, by
+    /// provider id. Only the ones set: a provider with no entry stays with
+    /// the others, on the side the notch was put down on.
+    @Published var notchSides: [String: NotchSide] {
+        didSet {
+            defaults.set(notchSides.mapValues(\.rawValue), forKey: Keys.notchSides)
+        }
+    }
+
+    /// How large the rings are drawn beside the Mac's own notch, as a
+    /// multiple of what the cutout's depth gives them. 1 is unchanged.
+    @Published var notchIconScale: Double {
+        didSet { defaults.set(notchIconScale, forKey: Keys.notchIconScale) }
+    }
+
     /// The order the user has dragged the rings into, as provider ids.
     ///
     /// Stored as the ids actually placed rather than as every id known at the
@@ -808,6 +823,8 @@ final class Preferences: ObservableObject {
         static let ollamaMetricsEnabled = "ollamaMetricsEnabled"
         static let mutedAlerts = "mutedAlertProviders"
         static let accountNicknames = "accountNicknames"
+        static let notchSides = "notchSides"
+        static let notchIconScale = "notchIconScale"
         static let hasLaunched = "hasLaunchedBefore"
         static let visibility = "notchVisibility"
         static let autoHideMode = "autoHideMode"
@@ -1228,6 +1245,11 @@ final class Preferences: ObservableObject {
         ).absoluteString) ?? OMLXEndpoint.defaultAddress
         self.mutedAlertProviders = Set(defaults.stringArray(forKey: Keys.mutedAlerts) ?? [])
         self.accountNicknames = defaults.dictionary(forKey: Keys.accountNicknames) as? [String: String] ?? [:]
+        self.notchSides = (defaults.dictionary(forKey: Keys.notchSides) as? [String: String] ?? [:])
+            .compactMapValues(NotchSide.init(rawValue:))
+        let iconScale = defaults.object(forKey: Keys.notchIconScale) as? Double ?? NotchIconScale.defaultValue
+        self.notchIconScale = min(max(iconScale, NotchIconScale.range.lowerBound),
+                                  NotchIconScale.range.upperBound)
         // Absent means never chosen, which is the hover behaviour the app was
         // designed around — not hidden, which would make a fresh install look
         // like it failed to start.
@@ -1498,6 +1520,21 @@ final class Preferences: ObservableObject {
             accountNicknames.removeValue(forKey: providerID)
         } else {
             accountNicknames[providerID] = trimmed
+        }
+    }
+
+    // MARK: Side of the notch
+
+    func notchSide(for providerID: String) -> NotchSide? {
+        notchSides[providerID]
+    }
+
+    /// nil puts the provider back with the others.
+    func setNotchSide(_ side: NotchSide?, for providerID: String) {
+        if let side {
+            notchSides[providerID] = side
+        } else {
+            notchSides.removeValue(forKey: providerID)
         }
     }
 

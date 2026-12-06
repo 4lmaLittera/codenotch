@@ -892,6 +892,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .sink { [weak fleet] in fleet?.apply(showsNotchReadings: $0) }
                 .store(in: &cancellables)
 
+            preferences.$notchSides
+                .dropFirst()
+                .sink { [weak fleet] in fleet?.apply(notchSides: $0) }
+                .store(in: &cancellables)
+
+            preferences.$notchIconScale
+                .dropFirst()
+                .sink { [weak fleet] in fleet?.apply(notchIconScale: CGFloat($0)) }
+                .store(in: &cancellables)
+
             preferences.$showsRemainingInNotch
                 .dropFirst()
                 .sink { [weak fleet] in fleet?.apply(showsRemainingInNotch: $0) }
@@ -1364,6 +1374,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         fleet.apply(weeklyRing: preferences.weeklyRing)
         fleet.apply(weeklyRingDashed: preferences.weeklyRingDashed)
         fleet.apply(showsNotchReadings: preferences.showsNotchReadings)
+        fleet.apply(notchSides: preferences.notchSides)
+        fleet.apply(notchIconScale: CGFloat(preferences.notchIconScale))
         fleet.apply(weeklyReading: preferences.weeklyReading)
         fleet.apply(showsRemainingInNotch: preferences.showsRemainingInNotch)
         fleet.apply(shutRingsWhenSpent: preferences.shutRingsWhenSpent)

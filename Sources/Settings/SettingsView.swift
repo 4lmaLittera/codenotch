@@ -1003,6 +1003,22 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
+                if sizeIsDecidedByTheHardware {
+                    HStack(spacing: 10) {
+                        Text(L10n.t("Icon size beside the notch"))
+                        Slider(value: $preferences.notchIconScale,
+                               in: NotchIconScale.range)
+                        Text(Self.scalePercent(preferences.notchIconScale))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 46, alignment: .trailing)
+                    }
+                    Text(L10n.t("How large the rings are drawn while the notch is merged into your Mac's own cutout. Above 100% they use the margin the bar keeps around them, up to as much as its depth allows. Each provider's row in Providers chooses which side of the cutout it sits on."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Toggle(L10n.t("Show remaining instead of used"),
                        isOn: $preferences.showsRemainingInNotch)
                 Text(L10n.t("The notch and the menu bar read what is left — the figures, the rings' sweep, and the card's bars and percentages. Colours still judge by what is spent, so a nearly empty ring still reads red."))
@@ -2070,6 +2086,11 @@ private struct AccountRow: View {
     private var isConnected: Bool { preferences.isConnected(provider.id) }
     private var isMuted: Bool { preferences.isMutedAlerts(for: provider.id) }
 
+    /// Only a Mac with its own notch has two sides to choose between.
+    static var hasHardwareNotch: Bool {
+        NSScreen.screens.contains { $0.hardwareNotch != nil }
+    }
+
     /// The name the owner gave the account, where there is one; the row, the
     /// notch and the notifications all use the same word.
     private var displayName: String { preferences.nickname(for: provider.id) ?? provider.name }
@@ -2177,6 +2198,38 @@ private struct AccountRow: View {
                         .padding(12)
                         .frame(width: 280)
                     }
+                }
+
+                // Which side of the Mac's own notch this ring is drawn on.
+                if isConnected, Self.hasHardwareNotch {
+                    let side = preferences.notchSide(for: provider.id)
+                    Menu {
+                        Button {
+                            preferences.setNotchSide(nil, for: provider.id)
+                        } label: {
+                            if side == nil { Image(systemName: "checkmark") }
+                            Text(L10n.t("With the others"))
+                        }
+                        ForEach(NotchSide.allCases) { option in
+                            Button {
+                                preferences.setNotchSide(option, for: provider.id)
+                            } label: {
+                                if side == option { Image(systemName: "checkmark") }
+                                Text(option.title)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: side == .left ? "rectangle.lefthalf.inset.filled"
+                              : side == .right ? "rectangle.righthalf.inset.filled"
+                              : "rectangle.split.2x1")
+                            .font(.system(size: 11))
+                            .foregroundStyle(side == nil ? .tertiary : .secondary)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(side.map { L10n.t("Drawn \($0.title.lowercased()) when merged into your Mac's notch.") }
+                          ?? L10n.t("Which side of your Mac's notch this ring is drawn on when merged into it."))
                 }
 
                 // Per-provider threshold alerts, muted here rather than in a

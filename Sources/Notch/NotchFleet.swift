@@ -68,6 +68,8 @@ final class NotchFleet {
     private var weeklyRing: WeeklyRing = .off
     private var weeklyRingDashed: Bool = false
     private var showsNotchReadings: Bool = true
+    private var notchSides: [String: NotchSide] = [:]
+    private var notchIconScale: CGFloat = 1
     private var weeklyReading: Bool = false
     private var showsRemainingInNotch: Bool = false
     private var shutRingsWhenSpent: Bool = true
@@ -230,6 +232,20 @@ final class NotchFleet {
         self.autoHideMode = autoHideMode
         for controller in controllers.values {
             controller.apply(autoHideMode: autoHideMode)
+        }
+    }
+
+    func apply(notchSides: [String: NotchSide]) {
+        self.notchSides = notchSides
+        for controller in controllers.values {
+            controller.apply(notchSides: notchSides)
+        }
+    }
+
+    func apply(notchIconScale: CGFloat) {
+        self.notchIconScale = notchIconScale
+        for controller in controllers.values {
+            controller.model.notchIconScale = notchIconScale
         }
     }
 
@@ -588,6 +604,8 @@ final class NotchFleet {
         controller.model.weeklyRing = weeklyRing
         controller.model.weeklyRingDashed = weeklyRingDashed
         controller.model.showsNotchReadings = showsNotchReadings
+        controller.model.notchSides = notchSides
+        controller.model.notchIconScale = notchIconScale
         controller.model.weeklyReading = weeklyReading
         controller.model.showsRemainingInNotch = showsRemainingInNotch
         controller.model.shutRingsWhenSpent = shutRingsWhenSpent

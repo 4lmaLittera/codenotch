@@ -23,7 +23,8 @@ final class CursorGeometry {
     }
 
     private func ringAlong(index: Int) -> CGFloat {
-        model.ringAlong(index: index, in: cellWing, spacing: cellSpacing)
+        let wing = model.isFar(index: index) ? (wings.first { $0.id == 1 } ?? cellWing) : cellWing
+        return model.ringAlong(index: index, in: wing, spacing: cellSpacing)
     }
 
     func cellIndex(at point: CGPoint) -> Int? {
@@ -37,7 +38,9 @@ final class CursorGeometry {
     }
 
     func cellIndex(along: CGFloat) -> Int? {
-        guard model.alongWithin(along, of: cellWing) != nil else { return nil }
+        // Split across the Mac's notch, either copy carries cells.
+        let carrying = wings.filter(\.carriesCells)
+        guard carrying.contains(where: { model.alongWithin(along, of: $0) != nil }) else { return nil }
         let pitch = (NotchLayout.cellAlong(for: model.edge) + cellSpacing) * model.sizeScale
         for index in model.snapshots.indices {
             if abs(along - ringAlong(index: index)) <= pitch / 2 { return index }

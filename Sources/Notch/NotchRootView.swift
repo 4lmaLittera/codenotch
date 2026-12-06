@@ -422,7 +422,7 @@ struct NotchRootView: View {
             // mirrored and nothing else: the point of it is that the hardware's
             // notch has the app either side of it, not that every number is
             // printed twice.
-            .overlay(alignment: contentAlignment) { if wing.carriesCells { cells } }
+            .overlay(alignment: contentAlignment) { if wing.carriesCells { cells(wing) } }
             .overlay(alignment: wing.onTheLeft ? .topTrailing : .topLeading) {
                 if !wing.carriesCells { readingAcross(wing) }
             }
@@ -565,11 +565,16 @@ struct NotchRootView: View {
     /// to cover the hardware notch.
     /// Taken from the model so the rings are drawn exactly where the geometry
     /// says they are. Computing it here as well is what let the two drift.
-    private var leadIn: CGFloat { model.cellsLeadIn }
+    private func leadIn(_ wing: NotchViewModel.Wing) -> CGFloat { model.cellsLeadIn(for: wing) }
 
     @ViewBuilder
-    private var cells: some View {
-        let stack = ForEach(Array(model.snapshots.enumerated()), id: \.element.id) { index, snapshot in
+    private func cells(_ wing: NotchViewModel.Wing) -> some View {
+        // Global indices kept, so hover, stagger and tooltips still address
+        // the cell by its place in the whole list; only the copy that draws
+        // it changes when the rings are split across the Mac's notch.
+        let mine = Array(model.snapshots.enumerated()).filter { model.wing(wing, draws: $0.element) }
+        let lead = leadIn(wing)
+        let stack = ForEach(mine, id: \.element.id) { index, snapshot in
             ProviderCell(
                 snapshot: snapshot,
                 activity: model.activity(for: snapshot),
@@ -580,6 +585,9 @@ struct NotchRootView: View {
                 showsRemaining: model.showsRemainingInNotch,
                 shutRingsWhenSpent: model.shutRingsWhenSpent
             )
+                // The size beside the Mac's notch, from the cell's own middle
+                // so it stays centred on the ring the geometry places.
+                .scaleEffect(model.cellIconScale)
                 // The ring colours were sampled for a black notch and go faint
                 // over the floating slab's clear glass on a light desktop, so
                 // each ring gets a ground of its own, as the Dock's icons do.
@@ -623,14 +631,14 @@ struct NotchRootView: View {
         Group {
             if model.edge.isVertical {
                 VStack(spacing: model.cellSpacing) { stack }
-                    .padding(.top, leadIn)
+                    .padding(.top, lead)
                     // The contents keep the expanded layout while folding, so
                     // the stack does not reflow on its way out; the shape clips
                     // it. `contentDepth` is the open depth for that reason.
                     .frame(width: model.contentDepth)
             } else {
                 HStack(spacing: model.cellSpacing) { stack }
-                    .padding(.leading, leadIn)
+                    .padding(.leading, lead)
                     .frame(height: model.contentDepth)
             }
         }

@@ -273,6 +273,12 @@ final class NotchViewModel: ObservableObject {
     /// Whether each ring carries its percentage beside the hardware notch.
     /// Mirrors the Appearance setting; see `showsCellReading`.
     @Published var showsNotchReadings = false
+    /// Which side of the Mac's notch each provider asked for, by provider id.
+    /// Mirrors the per-provider setting; see `splitsAcrossCutout`.
+    @Published var notchSides: [String: NotchSide] = [:]
+    /// How large the rings are drawn beside the Mac's notch. Mirrors the
+    /// Appearance setting; see `cellIconScale`.
+    @Published var notchIconScale: CGFloat = 1
     /// Whether the notch reads what is left rather than what is spent.
     /// Mirrors the Appearance setting; the figure and the arcs' sweep follow
     /// it, the bands still judge by what is spent.
@@ -313,7 +319,81 @@ final class NotchViewModel: ObservableObject {
 
     /// Where a ring's centre falls along the panel, on a given copy of the bar.
     func ringAlong(index: Int, in wing: Wing, spacing: CGFloat? = nil) -> CGFloat {
-        wing.lead + ringCenter(index: index, spacing: spacing) * sizeScale
+        // Split across the Mac's notch, a ring on the far side is measured on
+        // the far copy, whichever copy the caller handed in.
+        var wing = wing
+        if splitsAcrossCutout, isFar(index: index), wing.id != 1,
+           let far = wings.first(where: { $0.id == 1 }) {
+            wing = far
+        }
+        return wing.lead + ringCenter(index: index, spacing: spacing) * sizeScale
+    }
+
+    // MARK: Split across the Mac's notch
+
+    /// The side a snapshot asked for, if it asked.
+    func requestedSide(of snapshot: ProviderSnapshot) -> NotchSide? {
+        notchSides[snapshot.id] ?? notchSides[snapshot.providerID]
+    }
+
+    /// The side the copy carrying the readings is on, joined.
+    private var carryingNotchSide: NotchSide { carriedOnTheLeft ? .left : .right }
+
+    /// Whether a snapshot asked for the side opposite the carrying copy.
+    private func asksForFarSide(_ snapshot: ProviderSnapshot) -> Bool {
+        guard let side = requestedSide(of: snapshot) else { return false }
+        return side != carryingNotchSide
+    }
+
+    /// **Whether the rings are split either side of the Mac's notch.**
+    ///
+    /// Only joined (never in the hand, where it is one bar), and only when
+    /// both sides have something to carry: with every ring asking for the far
+    /// side they all stay on the carrying copy, which is where the notch was
+    /// put down — drag it across to move them all.
+    var splitsAcrossCutout: Bool {
+        guard mergesWithCutout, !holdsOffTheCutout, snapshots.count > 1 else { return false }
+        let far = snapshots.filter(asksForFarSide).count
+        return far > 0 && far < snapshots.count
+    }
+
+    /// Whether the cell at a global index is drawn on the far copy.
+    func isFar(index: Int) -> Bool {
+        guard splitsAcrossCutout, snapshots.indices.contains(index) else { return false }
+        return asksForFarSide(snapshots[index])
+    }
+
+    /// Whether a copy draws this snapshot's cell.
+    func wing(_ wing: Wing, draws snapshot: ProviderSnapshot) -> Bool {
+        guard wing.carriesCells else { return false }
+        guard splitsAcrossCutout else { return wing.id == 0 }
+        return asksForFarSide(snapshot) == (wing.id == 1)
+    }
+
+    /// How many cells the carrying copy draws.
+    var carriedCellCount: Int {
+        guard splitsAcrossCutout else { return snapshots.count }
+        return snapshots.filter { !asksForFarSide($0) }.count
+    }
+
+    /// How many cells the far copy draws.
+    var farCellCount: Int { snapshots.count - carriedCellCount }
+
+    /// A global index's place among the cells on its own copy.
+    func localIndex(of index: Int) -> Int {
+        guard splitsAcrossCutout, snapshots.indices.contains(index) else { return index }
+        let far = asksForFarSide(snapshots[index])
+        return snapshots[..<index].filter { asksForFarSide($0) == far }.count
+    }
+
+    /// The ring size beside the Mac's notch, clamped so the scaled cell still
+    /// fits the bar's depth. 1 everywhere else: the size setting is the one
+    /// that applies on every other edge.
+    var cellIconScale: CGFloat {
+        guard mergesWithCutout else { return 1 }
+        let cell = showsCellReading ? NotchLayout.cellExtent : NotchLayout.ringDiameter
+        let room = contentDepth / max(cell, 0.0001)
+        return min(max(notchIconScale, CGFloat(NotchIconScale.range.lowerBound)), room)
     }
 
     /// And how far along a copy a point in the panel is, in the notch's own
@@ -472,6 +552,10 @@ final class NotchViewModel: ObservableObject {
     /// length nobody can see and so length the rings must not be measured from.
     var leadAllowance: CGFloat { flare + (carriedOnTheLeft ? 0 : cutoutBleed) }
 
+    /// The same, for a copy on a given side — the far copy's joined end is at
+    /// the other end of it.
+    func leadAllowance(onTheLeft: Bool) -> CGFloat { flare + (onTheLeft ? 0 : cutoutBleed) }
+
     var endAllowance: CGFloat { flare + (carriedOnTheLeft ? cutoutBleed : 0) }
 
     /// **One drawn copy of the notch**, and where along the panel it starts.
@@ -584,11 +668,17 @@ final class NotchViewModel: ObservableObject {
         let otherOverlap = mergesWithCutout ? cutout.overlap : NotchGeometry.cutoutOverlap
         // Carrying only the one ring's percentage, no longer than it needs to
         // be for it — see `readingAcrossRun`.
-        let widened = mergesWithCutout || revealsTheOtherCopy
-            ? (readsAcrossTheCutout ? min(drawn, readingAcrossLength * sizeScale) : drawn) : 0
+        let splits = splitsAcrossCutout
+        let widened: CGFloat
+        if splits {
+            widened = isExpanded ? shapeLength(cellCount: farCellCount) * sizeScale : 0
+        } else {
+            widened = mergesWithCutout || revealsTheOtherCopy
+                ? (readsAcrossTheCutout ? min(drawn, readingAcrossLength * sizeScale) : drawn) : 0
+        }
         let other = Wing(id: 1,
                          lead: lead(onTheLeft: otherLeft, overlap: otherOverlap, length: widened),
-                         onTheLeft: otherLeft, carriesCells: false,
+                         onTheLeft: otherLeft, carriesCells: splits,
                          length: widened,
                          depth: (cutout.depth + NotchRootView.bezelBleed) / max(sizeScale, 0.0001))
         return otherLeft ? [other, carrying] : [carrying, other]
@@ -789,7 +879,7 @@ final class NotchViewModel: ObservableObject {
     var cellWing: Wing { cellWing(in: wings) }
 
     func cellWing(in wings: [Wing]) -> Wing {
-        wings.first { $0.carriesCells }
+        wings.first { $0.id == 0 }
             ?? Wing(id: 0, lead: slack, onTheLeft: false, carriesCells: true,
                     length: notchLength * sizeScale, depth: notchDepth)
     }
@@ -921,6 +1011,12 @@ final class NotchViewModel: ObservableObject {
         leadAllowance + NotchLayout.padStart(for: edge)
     }
 
+    /// Where the first cell starts inside a given copy.
+    func cellsLeadIn(for wing: Wing) -> CGFloat {
+        guard splitsAcrossCutout, wing.id == 1 else { return cellsLeadIn }
+        return leadAllowance(onTheLeft: wing.onTheLeft) + NotchLayout.padStart(for: edge)
+    }
+
 
     /// **The notch's shape, configured.** Build it here and nowhere else.
     ///
@@ -962,7 +1058,7 @@ final class NotchViewModel: ObservableObject {
         // bezel and the corner below it, the end this shape has everywhere.
         // Joined, the side with the readings keeps it, and the other side has
         // exactly the same one, so the pair balances about the hole.
-        if wing.carriesCells {
+        if wing.id == 0 {
             // Never reflected: in the hand it is not, and a reflection is not a
             // number SwiftUI can ease — taking the hole on the left turned the
             // bar end for end in the first frame of the landing, with its dip
@@ -1303,15 +1399,19 @@ final class NotchViewModel: ObservableObject {
     /// The straight part of the shape, flares excluded.
     var bodyLength: CGFloat {
         NotchLayout.bodyLength(
-            cellCount: snapshots.count, edge: edge, spacing: cellSpacing
+            cellCount: carriedCellCount, edge: edge, spacing: cellSpacing
         )
     }
 
     /// Distance along the stack to cell `index`'s ring centre, widening
     /// included so the readings stay in the middle of the bar.
     func ringCenter(index: Int, spacing: CGFloat? = nil) -> CGFloat {
-        NotchLayout.ringCenter(index: index, edge: edge, flare: leadAllowance,
-                               spacing: spacing ?? cellSpacing)
+        // Split, each ring is counted among its own copy's, from that copy's
+        // own leading end.
+        let farLeft = !carriedOnTheLeft
+        let allowance = isFar(index: index) ? leadAllowance(onTheLeft: farLeft) : leadAllowance
+        return NotchLayout.ringCenter(index: localIndex(of: index), edge: edge, flare: allowance,
+                                      spacing: spacing ?? cellSpacing)
     }
 
     var cellSpacing: CGFloat { cellSpacing(cellCount: snapshots.count) }
@@ -1361,7 +1461,7 @@ final class NotchViewModel: ObservableObject {
         return snapshots[hoveredIndex]
     }
 
-    var shapeLength: CGFloat { shapeLength(cellCount: snapshots.count) }
+    var shapeLength: CGFloat { shapeLength(cellCount: carriedCellCount) }
 
     /// **The notch in the hand, as it would be on `edge`**, in screen points:
     /// how long and how deep, where along it each ring's centre is from its
